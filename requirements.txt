@@ -1,3 +1,2 @@
-git add .
-git commit -m "رفع البوت وملفات المكتبات"
-git push origin main
+python-telegram-bot==20.7
+requests==2.31.0
