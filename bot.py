@@ -16,18 +16,14 @@ from telegram.ext import (
     CallbackQueryHandler, ContextTypes, filters
 )
 
-# ==================== الإعدادات (من Railway) ====================
-# بياخد التوكن من Environment Variables اللي في Railway
+# ==================== الإعدادات (القراءة من Railway) ====================
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-
-# بياخد الآيدي من Environment Variables (ممكن يكون أكتر من واحد مفصولين بفاصلة)
 admin_env = os.getenv("ADMIN_ID", "")
 try:
     ADMIN_IDS = [int(x.strip()) for x in admin_env.split(",") if x.strip()]
 except ValueError:
     ADMIN_IDS = []
 
-# لو المتغيرات مش موجودة، البوت هيقف ويطبع رسالة خطأ عشان تعرف
 if not BOT_TOKEN:
     raise ValueError("❌ خطأ: لم يتم العثور على BOT_TOKEN في متغيرات البيئة (Railway).")
 if not ADMIN_IDS:
@@ -35,12 +31,8 @@ if not ADMIN_IDS:
 
 print(f"✅ تم تحميل الإعدادات بنجاح. الآيدي: {ADMIN_IDS}")
 
-# باقي الإعدادات
-WAIT_AFTER_SUCCESS = 30   
-WAIT_BETWEEN_REVERTS = 15 
-WAIT_BEFORE_RESTART = 15  
+WAIT_HALF_MINUTE = 30  # رجعناها 30 ثانية زي الملف الأصلي
 FALLBACK_QUOTA = {'mi': '1', 'voice': '1', 'sms': '1'}
-
 REFRESH_EVERY = 3
 TOKENS_TARGET = 4
 LAUNCH_TOKENS_COUNT = 4
@@ -49,7 +41,8 @@ LOGIN_MAX_ATTEMPTS = 2
 LOGIN_RETRY_WAIT = 5
 MAX_FAILED_TOKENS = 2
 
-ALLOWED_USERS = list(ADMIN_IDS) # الأدمن مسموح له تلقائياً
+# ==================== الصلاحيات ====================
+ALLOWED_USERS = list(ADMIN_IDS)
 ALLOWED_FILE = "allowed_users.json"
 
 SYNC_DELAY = 0.35
@@ -63,24 +56,41 @@ WEB_CG_URL    = "https://web.vodafone.com.eg/services/dxl/cg/customerGroupAPI/cu
 DEVICE_ID = "7542adb4386b7f88"
 
 LOGIN_HEADERS = {
-    'User-Agent': "okhttp/4.12.0", 'Accept': "application/json, text/plain, */*",
-    'silentLogin': "true", 'clientId': "AnaVodafoneAndroid", 'Accept-Language': "ar",
-    'x-agent-device': "Samsung SM-A165F", 'x-agent-build': "1139", 'device-id': DEVICE_ID
+    'User-Agent': "okhttp/4.12.0",
+    'Accept': "application/json, text/plain, */*",
+    'silentLogin': "true",
+    'clientId': "AnaVodafoneAndroid",
+    'Accept-Language': "ar",
+    'x-agent-device': "Samsung SM-A165F",
+    'x-agent-build': "1139",
+    'device-id': DEVICE_ID
 }
 
 MOBILE_HEADERS_TEMPLATE = {
-    'User-Agent': "okhttp/4.12.0", 'Connection': "Keep-Alive", 'Accept': "application/json",
-    'Accept-Encoding': "gzip", 'api-version': "v2", 'device-id': DEVICE_ID,
-    'clientId': "AnaVodafoneAndroid", 'x-agent-device': "Samsung SM-A165F",
-    'x-agent-build': "1139", 'Accept-Language': "ar", 'Content-Type': "application/json; charset=UTF-8"
+    'User-Agent': "okhttp/4.12.0",
+    'Connection': "Keep-Alive",
+    'Accept': "application/json",
+    'Accept-Encoding': "gzip",
+    'api-version': "v2",
+    'device-id': DEVICE_ID,
+    'clientId': "AnaVodafoneAndroid",
+    'x-agent-device': "Samsung SM-A165F",
+    'x-agent-build': "1139",
+    'Accept-Language': "ar",
+    'Content-Type': "application/json; charset=UTF-8"
 }
 
 WEB_HEADERS_TEMPLATE = {
-    'Accept': 'application/json', 'Accept-Language': 'AR', 'Cache-Control': 'no-cache',
-    'Connection': 'keep-alive', 'Content-Type': 'application/json',
-    'Origin': 'https://web.vodafone.com.eg', 'Referer': 'https://web.vodafone.com.eg/spa/familySharing',
+    'Accept': 'application/json',
+    'Accept-Language': 'AR',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Content-Type': 'application/json',
+    'Origin': 'https://web.vodafone.com.eg',
+    'Referer': 'https://web.vodafone.com.eg/spa/familySharing',
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-    'clientId': 'WebsiteConsumer', 'api-version': 'v2'
+    'clientId': 'WebsiteConsumer',
+    'api-version': 'v2'
 }
 
 ASK_OWNER, ASK_PASSWORD, ASK_MEMBERS, ASK_QUOTA = range(4)
@@ -196,17 +206,20 @@ def login(msisdn, password, session=None):
         r = sess.post(LOGIN_URL, data=payload, headers=LOGIN_HEADERS, timeout=25)
         r.raise_for_status()
         tok = r.json().get('access_token')
-        if not tok: raise ValueError("Missing access_token")
+        if not tok: raise ValueError("Missing access_token in response")
         return tok
     finally:
-        if own_session: sess.close()
+        if own_session: 
+            try: sess.close()
+            except: pass
 
-def get_tokens(owner, password, target=TOKENS_TARGET, log=print, stop_event=None):
+def get_tokens(owner, password, target=TOKENS_TARGET, log=print, stagger_min=STAGGER_MIN, stagger_max=STAGGER_MAX, max_attempts=LOGIN_MAX_ATTEMPTS, stop_event=None):
     tokens = [None] * target
-    for attempt in range(1, LOGIN_MAX_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         if stop_event and stop_event.is_set(): break
         missing = [i for i in range(target) if tokens[i] is None]
         if not missing: break
+
         lock = threading.Lock()
         failed_count = [0]
         abort_flag = threading.Event()
@@ -214,7 +227,7 @@ def get_tokens(owner, password, target=TOKENS_TARGET, log=print, stop_event=None
         def worker(i, idx_in_missing):
             if abort_flag.is_set() or (stop_event and stop_event.is_set()): return
             if idx_in_missing > 0:
-                wait = random.uniform(STAGGER_MIN, STAGGER_MAX)
+                wait = random.uniform(stagger_min, stagger_max)
                 if not interruptible_sleep(wait, stop_event, step=0.1) or abort_flag.is_set(): return
             if abort_flag.is_set() or (stop_event and stop_event.is_set()): return
             try:
@@ -236,10 +249,11 @@ def get_tokens(owner, password, target=TOKENS_TARGET, log=print, stop_event=None
                     abort_flag.set(); break
                 try: f.result()
                 except Exception: pass
+
         if abort_flag.is_set() or (stop_event and stop_event.is_set()): break
         current = [t for t in tokens if t]
         if len(current) == target or len(current) >= TOKENS_MIN_ACCEPTABLE: break
-        if attempt < LOGIN_MAX_ATTEMPTS:
+        if attempt < max_attempts:
             if not interruptible_sleep(LOGIN_RETRY_WAIT, stop_event): break
     return [t for t in tokens if t]
 
@@ -351,41 +365,17 @@ def run_engine(owner, password, members, quota_data, view: LiveView, stop_event)
                 rounds_since_refresh = 0
 
         log(f"▶️ محاولة تقسيم #{round_no}")
-        
-        ok_count, ok_members, ok_tokens = one_round(
-            owner, members, quota_data, tokens, round_no, stop_event, log,
-            label="تقسيم أساسي", single_token_only=False
-        )
+        ok_count, ok_members, ok_tokens = one_round(owner, members, quota_data, tokens, round_no, stop_event, log, label="تقسيم أساسي", single_token_only=False)
 
         if stop_event.is_set(): break
 
         if ok_count == len(members):
-            log(f"🎯 التقسيم نجح لكل الأرقام ({ok_count}/{len(members)})!")
-            log(f"⏳ انتظار {WAIT_AFTER_SUCCESS} ثانية قبل البدء في إرجاع الأرقام لـ 1 1 1...")
-            if not interruptible_sleep(WAIT_AFTER_SUCCESS, stop_event): break
-
-            for i, member in enumerate(ok_members):
-                if stop_event.is_set(): break
-                log(f"🔧 إرجاع الرقم {member} لـ 1 1 1 (رقم {i+1}/{len(ok_members)})...")
-                
-                tok = random.choice(ok_tokens) if ok_tokens else tokens[0]
-                one_round(
-                    owner, [member], FALLBACK_QUOTA, [tok],
-                    round_no, stop_event, log, label="1-1-1", single_token_only=True
-                )
-                
-                if i < len(ok_members) - 1:
-                    log(f"⏳ انتظار {WAIT_BETWEEN_REVERTS} ثانية قبل الرقم اللي بعده...")
-                    if not interruptible_sleep(WAIT_BETWEEN_REVERTS, stop_event): break
-            
-            if stop_event.is_set(): break
-
-            log(f"⏳ انتظار {WAIT_BEFORE_RESTART} ثانية قبل إعادة العملية من الأول...")
-            if not interruptible_sleep(WAIT_BEFORE_RESTART, stop_event): break
-            
+            log(f"🎯 تم التقسيم على {ok_count} أعضاء بنجاح!")
+            log(f"⏳ انتظار {WAIT_HALF_MINUTE} ثانية قبل إعادة المحاولة...")
+            if not interruptible_sleep(WAIT_HALF_MINUTE, stop_event): break
         else:
-            log(f"⚠️ التقسيم لم ينجح للكل ({ok_count}/{len(members)}). انتظار 15 ثانية...")
-            if not interruptible_sleep(15, stop_event): break
+            log(f"⚠️ التقسيم لم ينجح للكل ({ok_count}/{len(members)}). انتظار {WAIT_HALF_MINUTE} ثانية...")
+            if not interruptible_sleep(WAIT_HALF_MINUTE, stop_event): break
 
     view.set_status("🛑 *تم الإيقاف*")
     view.finalize('stopped')
