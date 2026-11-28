@@ -17,7 +17,7 @@ from telegram.ext import (
 )
 
 # ==================== الإعدادات ====================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "8264514595:AAEZzeBVth2FVMJOJImIqmnrqnLyMdD7pOY")
+BOT_TOKEN = os.getenv("9097576655:AAEnyhV6-kScvXe-jEp7LsHChx8mlp1_7Yg")
 
 WAIT_AFTER_SUCCESS = 30   # الانتظار بعد النجاح قبل إرجاع أول رقم
 WAIT_BETWEEN_REVERTS = 15 # الانتظار بين إرجاع كل رقم والتاني
