@@ -16,12 +16,29 @@ from telegram.ext import (
     CallbackQueryHandler, ContextTypes, filters
 )
 
-# ==================== الإعدادات ====================
-BOT_TOKEN = os.getenv("9097576655:AAEnyhV6-kScvXe-jEp7LsHChx8mlp1_7Yg")
+# ==================== الإعدادات (من Railway) ====================
+# بياخد التوكن من Environment Variables اللي في Railway
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 
-WAIT_AFTER_SUCCESS = 30   # الانتظار بعد النجاح قبل إرجاع أول رقم
-WAIT_BETWEEN_REVERTS = 15 # الانتظار بين إرجاع كل رقم والتاني
-WAIT_BEFORE_RESTART = 15  # الانتظار قبل إعادة العملية من الأول
+# بياخد الآيدي من Environment Variables (ممكن يكون أكتر من واحد مفصولين بفاصلة)
+admin_env = os.getenv("ADMIN_ID", "")
+try:
+    ADMIN_IDS = [int(x.strip()) for x in admin_env.split(",") if x.strip()]
+except ValueError:
+    ADMIN_IDS = []
+
+# لو المتغيرات مش موجودة، البوت هيقف ويطبع رسالة خطأ عشان تعرف
+if not BOT_TOKEN:
+    raise ValueError("❌ خطأ: لم يتم العثور على BOT_TOKEN في متغيرات البيئة (Railway).")
+if not ADMIN_IDS:
+    raise ValueError("❌ خطأ: لم يتم العثور على ADMIN_ID في متغيرات البيئة (Railway).")
+
+print(f"✅ تم تحميل الإعدادات بنجاح. الآيدي: {ADMIN_IDS}")
+
+# باقي الإعدادات
+WAIT_AFTER_SUCCESS = 30   
+WAIT_BETWEEN_REVERTS = 15 
+WAIT_BEFORE_RESTART = 15  
 FALLBACK_QUOTA = {'mi': '1', 'voice': '1', 'sms': '1'}
 
 REFRESH_EVERY = 3
@@ -32,9 +49,7 @@ LOGIN_MAX_ATTEMPTS = 2
 LOGIN_RETRY_WAIT = 5
 MAX_FAILED_TOKENS = 2
 
-# ==================== الصلاحيات ====================
-ADMIN_IDS = [8986286699]
-ALLOWED_USERS = [8986286699]
+ALLOWED_USERS = list(ADMIN_IDS) # الأدمن مسموح له تلقائياً
 ALLOWED_FILE = "allowed_users.json"
 
 SYNC_DELAY = 0.35
@@ -308,7 +323,7 @@ def one_round(owner, members, quota_data, tokens, round_no, stop_event, log, lab
     log(f"📊 نتيجة [{label}]: نجح {len(successes)} طلب (أعضاء: {len(unique_ok_members)}/{len(members)})")
     return len(unique_ok_members), unique_ok_members, ok_tokens
 
-# ==================== ENGINE (السيناريو الجديد) ====================
+# ==================== ENGINE ====================
 def run_engine(owner, password, members, quota_data, view: LiveView, stop_event):
     def log(m): view.log(m)
 
@@ -344,13 +359,11 @@ def run_engine(owner, password, members, quota_data, view: LiveView, stop_event)
 
         if stop_event.is_set(): break
 
-        # لو التقسيم نجح للكل
         if ok_count == len(members):
             log(f"🎯 التقسيم نجح لكل الأرقام ({ok_count}/{len(members)})!")
             log(f"⏳ انتظار {WAIT_AFTER_SUCCESS} ثانية قبل البدء في إرجاع الأرقام لـ 1 1 1...")
             if not interruptible_sleep(WAIT_AFTER_SUCCESS, stop_event): break
 
-            # إرجاع كل رقم لـ 1 1 1 (واحد ورا التاني بفاصل 15 ثانية)
             for i, member in enumerate(ok_members):
                 if stop_event.is_set(): break
                 log(f"🔧 إرجاع الرقم {member} لـ 1 1 1 (رقم {i+1}/{len(ok_members)})...")
@@ -361,19 +374,16 @@ def run_engine(owner, password, members, quota_data, view: LiveView, stop_event)
                     round_no, stop_event, log, label="1-1-1", single_token_only=True
                 )
                 
-                # لو مش آخر رقم، نستنى 15 ثانية
                 if i < len(ok_members) - 1:
                     log(f"⏳ انتظار {WAIT_BETWEEN_REVERTS} ثانية قبل الرقم اللي بعده...")
                     if not interruptible_sleep(WAIT_BETWEEN_REVERTS, stop_event): break
             
             if stop_event.is_set(): break
 
-            # بعد ما رجعنا كل الأرقام، نستنى 15 ثانية ونعيد الدورة
             log(f"⏳ انتظار {WAIT_BEFORE_RESTART} ثانية قبل إعادة العملية من الأول...")
             if not interruptible_sleep(WAIT_BEFORE_RESTART, stop_event): break
             
         else:
-            # لو التقسيم فشل (أو نجح لجزء)
             log(f"⚠️ التقسيم لم ينجح للكل ({ok_count}/{len(members)}). انتظار 15 ثانية...")
             if not interruptible_sleep(15, stop_event): break
 
@@ -382,7 +392,9 @@ def run_engine(owner, password, members, quota_data, view: LiveView, stop_event)
 
 # ==================== BOT ====================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not can_use(update.effective_user.id): return
+    if not can_use(update.effective_user.id): 
+        await update.message.reply_text(f"❌ مش مسموحلك.\nID: {update.effective_user.id}")
+        return
     await update.message.reply_text("أهلاً 👋\n• /run — بدء تقسيم الكوتا المتزامن")
 
 async def run_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -465,6 +477,8 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(conv)
     app.add_handler(CallbackQueryHandler(stop_callback, pattern="^stop_process$"))
+    
+    print("🤖 البوت شغال...")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 if __name__ == "__main__":
